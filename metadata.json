@@ -1,0 +1,6 @@
+{
+  "name": "Smart Bin",
+  "description": "Waste-monitoring and collection-management application for Kenyan communities.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
