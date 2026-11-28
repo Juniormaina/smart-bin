@@ -23,6 +23,7 @@ npm run build
 | Reports | Overflow, dumping and damage reports |
 | Collections | Task list. Completing a task records weight, bin code, photo and location |
 | Verification | Seals each day's proven collections into one Merkle root and exports proofs |
+| Verify | Paste an exported batch, recheck every record, and look the root up on Fuji |
 | Impact | Waste collected (weighed) and waste verified |
 | Settings | Demo mode, reset data |
 
@@ -32,7 +33,14 @@ A collection only counts toward verified impact when it has evidence: a weight, 
 
 - Names, notes and photos never leave the device. Records use a pseudonymous collector ID and hashes.
 - The root and proofs are compatible with the `AttestationRegistry` contract template in [Jr.'s Studio](https://github.com/Juniormaina/JR.-S-STUDIO), which verifies the same proofs on Avalanche.
-- Anchoring the root on Avalanche Fuji is **phase 2**. Nothing is sent to a chain yet.
+## Anchoring on Avalanche Fuji (phase 2, testnet)
+
+1. Deploy the **Attestation Registry** template to Fuji with Jr.'s Studio (`npm run deploy -- attestation-registry` there, with your own throwaway test key in its `.env`).
+2. Paste the contract address in Smart Bin → Settings.
+3. In Verification, seal a batch, then **Anchor on Fuji**. Your wallet (Core or MetaMask) signs the transaction. Smart Bin never sees a private key. The wallet must be the registry owner or an operator.
+4. Share the exported batch. Anyone can paste it on the Verify page to recheck every record and confirm the root on-chain.
+
+Only the 32-byte root and a label go on-chain. Set `VITE_FUJI_RPC_URL` at build time to use a different RPC.
 
 ## What this does not prove
 

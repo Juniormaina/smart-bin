@@ -91,9 +91,13 @@ export interface Batch {
   count: number;
   totalKg: number;
   leaves: BatchLeaf[];
+  /** Set after the root is anchored on the registry. */
+  anchor?: { txHash: Hex; registry: Hex; chainId: number; anchoredAt: string };
 }
 
 export interface AppSettings {
   /** Skip the "collector must be near the bin" check. On by default because demo bins use sample coordinates. */
   demoMode: boolean;
+  /** AttestationRegistry address on Fuji, from deploying it with Jr.'s Studio. */
+  registryAddress?: string;
 }

@@ -1,5 +1,6 @@
 import { Card } from '../components/Card';
 import { useSmartBinContext } from '../context/SmartBinContext';
+import { addressUrl, isRegistryAddress } from '../lib/chain/registry';
 
 export const Settings = () => {
   const { settings, setSettings } = useSmartBinContext();
@@ -31,6 +32,25 @@ export const Settings = () => {
             </span>
           </span>
         </label>
+      </Card>
+      <Card title="Avalanche Fuji registry">
+        <p className="text-sm text-slate-600 mb-3">
+          Deploy the <b>Attestation Registry</b> template to Fuji with Jr.'s Studio, then paste its address here. Sealed batches can then be anchored on-chain. Testnet only.
+        </p>
+        <input
+          value={settings.registryAddress ?? ''}
+          onChange={(e) => setSettings((s) => ({ ...s, registryAddress: e.target.value.trim() || undefined }))}
+          placeholder="0x…"
+          className="w-full border rounded p-2 font-mono text-sm"
+        />
+        {settings.registryAddress &&
+          (isRegistryAddress(settings.registryAddress) ? (
+            <a href={addressUrl(settings.registryAddress)} target="_blank" rel="noreferrer" className="text-sm text-forest-green-700 underline">
+              View on the explorer
+            </a>
+          ) : (
+            <p className="text-sm text-red-600">That is not a valid address.</p>
+          ))}
       </Card>
       <Card title="About Prototype">
         <p className="text-slate-600">

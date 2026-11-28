@@ -51,9 +51,15 @@ This was checked against the compiled contract: roots of 1, 2, 3, 5, 8 and 11 le
 - `localStorage` is not durable. Clearing the browser loses unsealed evidence and the salt. Export sealed batches.
 - Time uses the device clock until a server or chain timestamp is added in phase 2.
 
-## Phase 2 (not built)
+## Phase 2: anchoring and public verification (testnet)
 
-1. Deploy `AttestationRegistry` to Avalanche Fuji (use the Jr.'s Studio console).
-2. Anchor each sealed root with `anchorRoot(root, uri)`.
-3. Public verify page: paste a record and proof, check it against the on-chain root.
-4. Optional stablecoin payouts to collectors through a relayer. Needs a decision on off-ramps and local regulation first.
+- **Anchor.** `anchorRoot(root, "smart-bin:<batchId>")` on the AttestationRegistry, sent from the user's wallet on Fuji (chain 43113). The registry rejects a root that is already anchored and any sender that is not an operator; the app shows both as plain messages.
+- **Verify page.** Takes an exported batch and does not trust any hash in it: every leaf is recomputed from its record, checked against the root with the stored proof, then (if a registry address is given) the root is looked up with `getRoot` and each recomputed leaf is checked with the contract's own `verifyProof`.
+- **What it shows.** The root existed on the registry from a given time, recorded by a given address. A tampered weight or date fails both the local and on-chain checks.
+- **Tested** against a local chain with a chain ID of 43113, with the registry deployed by Jr.'s Studio's deploy script and a mock wallet: anchor, re-check, verify, tampered record, and an unknown root. **Not yet tried** with a real wallet on the live Fuji network.
+
+## Still to do
+
+- Mainnet only after a security review and a decision on who holds the operator key.
+- Stablecoin payouts to collectors through a relayer. Needs a decision on off-ramps and local regulation first.
+- Supervisor co-signature and audit sampling (see Limits).

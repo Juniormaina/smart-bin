@@ -113,3 +113,26 @@ describe('geo', () => {
     expect(distanceMeters(-1.28, 36.82, -1.28, 36.82)).toBe(0);
   });
 });
+
+import { checkBatch, parseBatch } from '../src/lib/verify/check';
+
+describe('checkBatch / parseBatch', () => {
+  const { batch } = buildBatch('2026-11-01', [mk('C1'), mk('C2'), mk('C3')], [bin], 's');
+  it('accepts an untouched batch, including after a JSON round trip', () => {
+    expect(checkBatch(batch).rootOk).toBe(true);
+    const parsed = parseBatch(JSON.stringify(batch));
+    expect(parsed.error).toBeUndefined();
+    expect(checkBatch(parsed.batch!).rootOk).toBe(true);
+  });
+  it('detects an edited weight even when the stored hashes are left alone', () => {
+    const t = JSON.parse(JSON.stringify(batch));
+    t.leaves[0].record.weightGrams += 1000;
+    const res = checkBatch(t);
+    expect(res.rootOk).toBe(false);
+    expect(res.leaves.filter((l) => !l.valid)).toHaveLength(1);
+  });
+  it('rejects garbage input with a reason', () => {
+    expect(parseBatch('nope').error).toMatch(/JSON/);
+    expect(parseBatch('{}').error).toMatch(/batch/);
+  });
+});
