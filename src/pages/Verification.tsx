@@ -4,6 +4,7 @@ import { Card } from '../components/Card';
 import { buildBatch, pendingDays } from '../lib/verify/batch';
 import { INELIGIBLE_TEXT, checkEligibility } from '../lib/verify/record';
 import { verifyProof } from '../lib/verify/merkle';
+import { anchorRoot, friendlyError, isRegistryAddress, readRoot, txUrl, FUJI_CHAIN_ID } from '../lib/chain/registry';
 import type { Batch } from '../types';
 
 const download = (name: string, data: unknown) => {
@@ -18,6 +19,38 @@ const download = (name: string, data: unknown) => {
 export const Verification = () => {
   const { collections, setCollections, bins, batches, setBatches, settings, salt } = useSmartBinContext();
   const [openBatch, setOpenBatch] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<Record<string, string>>({});
+  const registry = settings.registryAddress && isRegistryAddress(settings.registryAddress) ? settings.registryAddress : undefined;
+  const say = (id: string, text: string) => setMsg((m) => ({ ...m, [id]: text }));
+
+  const anchor = async (b: Batch) => {
+    if (!registry) return;
+    setBusy(b.id);
+    say(b.id, 'Confirm the transaction in your wallet…');
+    try {
+      const { hash } = await anchorRoot(registry, b.root, `smart-bin:${b.id}`);
+      setBatches((prev) => prev.map((x) => (x.id === b.id ? { ...x, anchor: { txHash: hash, registry, chainId: FUJI_CHAIN_ID, anchoredAt: new Date().toISOString() } } : x)));
+      say(b.id, '');
+    } catch (e) {
+      say(b.id, friendlyError(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const recheck = async (b: Batch) => {
+    if (!registry) return;
+    setBusy(b.id);
+    try {
+      const r = await readRoot(registry, b.root);
+      say(b.id, r.exists ? `Found on-chain, recorded ${new Date((r.timestamp ?? 0) * 1000).toLocaleString()}.` : 'This root is not on the registry yet.');
+    } catch (e) {
+      say(b.id, friendlyError(e));
+    } finally {
+      setBusy(null);
+    }
+  };
   const pending = pendingDays(collections, bins, settings.demoMode);
   const blocked = collections
     .filter((c) => c.status === 'Completed' && !c.batchId)
@@ -83,11 +116,31 @@ export const Verification = () => {
                     <button onClick={() => setOpenBatch(openBatch === b.id ? null : b.id)} className="border rounded px-2 py-1 text-sm">
                       {openBatch === b.id ? 'Hide' : 'Details'}
                     </button>
+                    {b.anchor ? (
+                      <button onClick={() => recheck(b)} disabled={busy === b.id} className="border rounded px-2 py-1 text-sm">
+                        Check on-chain
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => anchor(b)}
+                        disabled={!registry || busy === b.id}
+                        title={registry ? 'Record this root on Avalanche Fuji' : 'Add the registry address in Settings first'}
+                        className="bg-forest-green-600 text-white rounded px-2 py-1 text-sm disabled:opacity-40"
+                      >
+                        Anchor on Fuji
+                      </button>
+                    )}
                     <button onClick={() => download(`${b.id}.json`, exportable(b))} className="border rounded px-2 py-1 text-sm">
                       Export
                     </button>
                   </div>
                 </div>
+                {b.anchor && (
+                  <p className="text-sm text-forest-green-700 mt-2">
+                    Anchored on Fuji. <a className="underline" href={txUrl(b.anchor.txHash)} target="_blank" rel="noreferrer">View transaction</a>
+                  </p>
+                )}
+                {msg[b.id] && <p className="text-sm text-slate-600 mt-2">{msg[b.id]}</p>}
                 {openBatch === b.id && (
                   <table className="w-full text-sm mt-3">
                     <thead>

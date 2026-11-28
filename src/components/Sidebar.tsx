@@ -1,4 +1,4 @@
-import { LayoutDashboard, Trash2, FileWarning, Truck, BarChart3, Settings, ShieldCheck } from 'lucide-react';
+import { LayoutDashboard, Trash2, FileWarning, Truck, BarChart3, Settings, ShieldCheck, SearchCheck } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 
 const navItems = [
@@ -7,6 +7,7 @@ const navItems = [
   { name: 'Reports', icon: FileWarning, path: '/reports' },
   { name: 'Collections', icon: Truck, path: '/collections' },
   { name: 'Verification', icon: ShieldCheck, path: '/verification' },
+  { name: 'Verify', icon: SearchCheck, path: '/verify' },
   { name: 'Impact', icon: BarChart3, path: '/impact' },
   { name: 'Settings', icon: Settings, path: '/settings' },
 ];
