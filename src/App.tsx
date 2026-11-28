@@ -5,6 +5,7 @@ import { Dashboard } from './pages/Dashboard';
 import { Bins } from './pages/Bins';
 import { Reports } from './pages/Reports';
 import { Collections } from './pages/Collections';
+import { Verification } from './pages/Verification';
 import { Impact } from './pages/Impact';
 import { Settings } from './pages/Settings';
 
@@ -20,6 +21,7 @@ export default function App() {
               <Route path="/bins" element={<Bins />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/collections" element={<Collections />} />
+              <Route path="/verification" element={<Verification />} />
               <Route path="/impact" element={<Impact />} />
               <Route path="/settings" element={<Settings />} />
             </Routes>
