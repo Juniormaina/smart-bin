@@ -1,6 +1,8 @@
 import { Fragment, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useSmartBinContext } from '../context/SmartBinContext';
 import { Card } from '../components/Card';
+import { nextId } from '../lib/bins';
 import { processPhoto } from '../lib/verify/photo';
 import { distanceMeters } from '../lib/verify/geo';
 import { INELIGIBLE_TEXT, MAX_DISTANCE_M, checkEligibility, makeCollectorId } from '../lib/verify/record';
@@ -16,9 +18,68 @@ interface Draft {
 }
 
 export const Collections = () => {
-  const { collections, setCollections, bins, settings, salt } = useSmartBinContext();
+  const { collections, setCollections, bins, setBins, settings, salt } = useSmartBinContext();
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>({ weight: '', code: '' });
+  const [params, setParams] = useSearchParams();
+  const [schedBin, setSchedBin] = useState(params.get('bin') ?? '');
+  const [schedCollector, setSchedCollector] = useState('');
+  const [schedDate, setSchedDate] = useState(() => {
+    const d = new Date();
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    return d.toISOString().slice(0, 16);
+  });
+  const [schedError, setSchedError] = useState<string>();
+  const [filter, setFilter] = useState<'All' | Collection['status']>('All');
+
+  const hasOpenTask = (binId: string) => collections.some((c) => c.binId === binId && c.status !== 'Completed');
+
+  const schedule = () => {
+    if (!schedBin) return setSchedError('Choose a bin.');
+    if (!schedCollector.trim()) return setSchedError('Enter the collector’s name.');
+    if (!schedDate || Number.isNaN(new Date(schedDate).getTime())) return setSchedError('Pick a date and time.');
+    if (hasOpenTask(schedBin) && !window.confirm(`${schedBin} already has an open collection. Schedule another?`)) return;
+    setCollections((prev) => [
+      ...prev,
+      {
+        id: nextId('C', prev.map((c) => c.id)),
+        binId: schedBin,
+        collectorName: schedCollector.trim(),
+        scheduledDate: new Date(schedDate).toISOString(),
+        status: 'Pending',
+      },
+    ]);
+    setSchedError(undefined);
+    setSchedBin('');
+    if (params.has('bin')) setParams({}, { replace: true });
+  };
+
+  /** One task for every bin that needs collecting and has none scheduled yet. */
+  const scheduleAllDue = () => {
+    if (!schedCollector.trim()) return setSchedError('Enter the collector’s name first.');
+    const due = bins.filter((b) => b.status !== 'Normal' && !hasOpenTask(b.id));
+    if (due.length === 0) return setSchedError('Every bin that needs collecting already has a task.');
+    const when = new Date(schedDate);
+    const scheduledDate = (Number.isNaN(when.getTime()) ? new Date() : when).toISOString();
+    setCollections((prev) => {
+      const ids = prev.map((c) => c.id);
+      const added: Collection[] = [];
+      for (const b of due) {
+        added.push({
+          id: nextId('C', [...ids, ...added.map((c) => c.id)]),
+          binId: b.id,
+          collectorName: schedCollector.trim(),
+          scheduledDate,
+          status: 'Pending',
+        });
+      }
+      return [...prev, ...added];
+    });
+    setSchedError(undefined);
+  };
+
+  const setStatus = (id: string, status: Collection['status']) =>
+    setCollections((prev) => prev.map((c) => (c.id === id ? { ...c, status } : c)));
 
   const open = (id: string) => {
     setOpenId(id);
@@ -93,13 +154,60 @@ export const Collections = () => {
           : x,
       ),
     );
+    // The bin has just been emptied.
+    setBins((prev) =>
+      prev.map((b) => (b.id === bin.id ? { ...b, fillLevel: 0, status: 'Normal', lastUpdated: new Date().toISOString() } : b)),
+    );
     setOpenId(null);
   };
 
   return (
     <div className="space-y-6">
       <h2 className="text-3xl font-bold text-slate-800">Collections</h2>
+      <Card title="Schedule a collection">
+        <div className="grid md:grid-cols-3 gap-3">
+          <label className="text-sm">
+            Bin
+            <select className="block w-full border rounded p-2 mt-1" value={schedBin} onChange={(e) => setSchedBin(e.target.value)}>
+              <option value="">Choose a bin…</option>
+              {bins.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.id} · {b.name} ({b.fillLevel}%)
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm">
+            Collector
+            <input className="block w-full border rounded p-2 mt-1" value={schedCollector} onChange={(e) => setSchedCollector(e.target.value)} />
+          </label>
+          <label className="text-sm">
+            When
+            <input type="datetime-local" className="block w-full border rounded p-2 mt-1" value={schedDate} onChange={(e) => setSchedDate(e.target.value)} />
+          </label>
+        </div>
+        {schedError && <p className="text-sm text-red-600 mt-2">{schedError}</p>}
+        <div className="flex flex-wrap gap-2 mt-3">
+          <button onClick={schedule} className="bg-forest-green-600 text-white px-3 py-2 rounded hover:bg-forest-green-700">
+            Schedule
+          </button>
+          <button onClick={scheduleAllDue} className="border rounded px-3 py-2 hover:bg-white">
+            Schedule every bin that needs collecting
+          </button>
+        </div>
+      </Card>
       <Card title="Task List">
+        <div className="flex gap-2 mb-4" role="group" aria-label="Filter by status">
+          {(['All', 'Pending', 'In Progress', 'Completed'] as const).map((s) => (
+            <button
+              key={s}
+              onClick={() => setFilter(s)}
+              className={`px-3 py-1 rounded-full text-sm border ${filter === s ? 'bg-slate-800 text-white border-slate-800' : 'hover:bg-slate-100'}`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
         <table className="w-full text-left">
           <thead>
             <tr className="border-b">
@@ -111,13 +219,19 @@ export const Collections = () => {
             </tr>
           </thead>
           <tbody>
-            {collections.map((c) => {
+            {collections.filter((c) => filter === 'All' || c.status === filter).map((c) => {
               const problem = c.status === 'Completed' ? checkEligibility(c, bins.find((b) => b.id === c.binId), settings.demoMode) : null;
               return (
                 <Fragment key={c.id}>
                   <tr className="border-b align-top">
-                    <td className="p-3">{c.binId}</td>
-                    <td className="p-3">{c.collectorName}</td>
+                    <td className="p-3">
+                      {c.binId}
+                      <div className="text-xs text-slate-500">{bins.find((b) => b.id === c.binId)?.name}</div>
+                    </td>
+                    <td className="p-3">
+                      {c.collectorName}
+                      <div className="text-xs text-slate-500">{new Date(c.scheduledDate).toLocaleString()}</div>
+                    </td>
                     <td className="p-3">{c.status}</td>
                     <td className="p-3 text-sm">
                       {c.status !== 'Completed' ? (
@@ -138,12 +252,25 @@ export const Collections = () => {
                     </td>
                     <td className="p-3">
                       {c.status !== 'Completed' && (
-                        <button
-                          onClick={() => open(c.id)}
-                          className="bg-forest-green-600 text-white px-2 py-1 rounded text-sm hover:bg-forest-green-700"
-                        >
-                          Complete…
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                          {c.status === 'Pending' && (
+                            <button onClick={() => setStatus(c.id, 'In Progress')} className="border px-2 py-1 rounded text-sm hover:bg-slate-100">
+                              Start
+                            </button>
+                          )}
+                          <button
+                            onClick={() => open(c.id)}
+                            className="bg-forest-green-600 text-white px-2 py-1 rounded text-sm hover:bg-forest-green-700"
+                          >
+                            Complete…
+                          </button>
+                          <button
+                            onClick={() => window.confirm(`Cancel the collection for ${c.binId}?`) && setCollections((prev) => prev.filter((x) => x.id !== c.id))}
+                            className="border border-red-200 text-red-700 px-2 py-1 rounded text-sm hover:bg-red-50"
+                          >
+                            Cancel
+                          </button>
+                        </div>
                       )}
                       {c.evidence?.photoThumb && <img src={c.evidence.photoThumb} alt="Collection proof" className="h-12 rounded mt-1" />}
                     </td>
