@@ -1,21 +1,75 @@
+import { useState } from 'react';
 import { Card } from '../components/Card';
 import { useSmartBinContext } from '../context/SmartBinContext';
 import { addressUrl, isRegistryAddress } from '../lib/chain/registry';
+import { makeBackup, parseBackup } from '../lib/backup';
+import { downloadText } from '../lib/csv';
 
 export const Settings = () => {
-  const { settings, setSettings } = useSmartBinContext();
+  const { settings, setSettings, bins, setBins, reports, setReports, collections, setCollections, batches, setBatches } = useSmartBinContext();
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>();
+
   const resetData = () => {
+    if (!window.confirm('Delete all bins, reports, collections and batches on this device?')) return;
     localStorage.clear();
     window.location.reload();
+  };
+
+  const exportBackup = () =>
+    downloadText(
+      `smart-bin-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      makeBackup({ bins, reports, collections, batches, settings }),
+      'application/json',
+    );
+
+  const importBackup = async (file?: File) => {
+    if (!file) return;
+    try {
+      const data = parseBackup(await file.text());
+      if (!window.confirm('Replace everything on this device with the contents of this backup?')) return;
+      setBins(data.bins);
+      setReports(data.reports);
+      setCollections(data.collections);
+      setBatches(data.batches);
+      setSettings(data.settings);
+      setMessage({ ok: true, text: `Restored ${data.bins.length} bins, ${data.reports.length} reports and ${data.collections.length} collections.` });
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : 'Could not read that file.' });
+    }
   };
 
   return (
     <div className="space-y-6">
       <h2 className="text-3xl font-bold text-slate-800">Settings</h2>
       <Card title="Data Management">
-        <button onClick={resetData} className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700">
-          Reset Demo Data
-        </button>
+        <p className="text-sm text-slate-600 mb-3">
+          Everything lives in this browser. Download a backup before clearing your browser data or switching devices. The backup includes collector names, notes and photo previews, so keep the file private.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button onClick={exportBackup} className="border rounded-lg px-4 py-2 hover:bg-slate-50">
+            Download backup
+          </button>
+          <label className="border rounded-lg px-4 py-2 hover:bg-slate-50 cursor-pointer">
+            Restore from backup
+            <input
+              type="file"
+              accept="application/json,.json"
+              className="sr-only"
+              onChange={(e) => {
+                void importBackup(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          <button onClick={resetData} className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700">
+            Reset Demo Data
+          </button>
+        </div>
+        {message && (
+          <p role="status" className={`text-sm mt-3 ${message.ok ? 'text-forest-green-700' : 'text-red-600'}`}>
+            {message.text}
+          </p>
+        )}
       </Card>
       <Card title="Verification">
         <label className="flex items-start gap-3 text-slate-700">
