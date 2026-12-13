@@ -18,14 +18,16 @@ npm run build
 
 | Page | Purpose |
 | --- | --- |
-| Dashboard | Overview of bins, reports and collections |
-| Bins | Fill levels and status per bin |
-| Reports | Overflow, dumping and damage reports |
-| Collections | Task list. Completing a task records weight, bin code, photo and location |
+| Dashboard | Totals, bins that need attention, fill level per bin, collection activity |
+| Bins | Add, edit and delete bins. Search and filter. Simulate sensor readings (new overflows raise a report). Schedule a pickup |
+| Reports | File a problem against a bin, set priority, move it through Open, In Progress and Resolved |
+| Collections | Schedule a collection (or one for every bin that needs it), start it, cancel it. Completing a task records weight, bin code, photo and location, and empties the bin |
 | Verification | Seals each day's proven collections into one Merkle root and exports proofs |
 | Verify | Paste an exported batch, recheck every record, and look the root up on Fuji |
-| Impact | Waste collected (weighed) and waste verified |
-| Settings | Demo mode, reset data |
+| Impact | Waste collected and verified, split by category and county. CSV export |
+| Settings | Demo mode, Fuji registry address, backup and restore, reset data |
+
+Bin status follows the fill level: 70% and above needs collection, 90% and above is overflowing.
 
 ## Verified collections (phase 1)
 
