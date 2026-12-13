@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useSmartBinContext } from '../context/SmartBinContext';
 import { Card } from '../components/Card';
-import { nextId } from '../lib/bins';
+import { api, errorText } from '../lib/api';
 import type { WasteReport } from '../types';
 
 const CATEGORIES: WasteReport['category'][] = ['Overflowing', 'Illegal Dumping', 'Damaged', 'Other'];
@@ -18,7 +18,8 @@ interface Form {
 }
 
 export const Reports = () => {
-  const { reports, setReports, bins } = useSmartBinContext();
+  const { reports, bins, user, refresh } = useSmartBinContext();
+  const isAdmin = user?.role === 'admin';
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<Form>({ binId: '', category: 'Overflowing', priority: 'Medium', title: '', description: '' });
   const [error, setError] = useState<string>();
@@ -32,30 +33,30 @@ export const Reports = () => {
     [reports, filter],
   );
 
-  const submit = () => {
-    const title = form.title.trim();
+  const submit = async () => {
     if (!form.binId) return setError('Choose the bin this report is about.');
-    if (!title) return setError('Give the report a short title.');
-    setReports((prev) => [
-      {
-        id: nextId('R', prev.map((r) => r.id)),
-        binId: form.binId,
-        title,
-        description: form.description.trim(),
-        category: form.category,
-        priority: form.priority,
-        createdAt: new Date().toISOString(),
-        status: 'Open',
-      },
-      ...prev,
-    ]);
+    if (!form.title.trim()) return setError('Give the report a short title.');
+    try {
+      await api.post('/reports', { ...form, title: form.title.trim(), description: form.description.trim() });
+    } catch (e) {
+      return setError(errorText(e));
+    }
     setForm({ binId: '', category: 'Overflowing', priority: 'Medium', title: '', description: '' });
     setError(undefined);
     setShowForm(false);
+    await refresh();
   };
 
-  const setStatus = (id: string, status: WasteReport['status']) =>
-    setReports((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
+  const act = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+      setError(undefined);
+    } catch (e) {
+      setError(errorText(e));
+    }
+    await refresh();
+  };
+  const setStatus = (id: string, status: WasteReport['status']) => act(() => api.patch(`/reports/${id}`, { status }));
 
   const input = 'block w-full border rounded p-2 mt-1';
 
@@ -108,11 +109,13 @@ export const Reports = () => {
             </label>
           </div>
           {error && <p className="text-sm text-red-600 mt-2">{error}</p>}
-          <button onClick={submit} className="mt-3 bg-forest-green-600 text-white px-3 py-2 rounded hover:bg-forest-green-700">
+          <button onClick={() => void submit()} className="mt-3 bg-forest-green-600 text-white px-3 py-2 rounded hover:bg-forest-green-700">
             Submit report
           </button>
         </Card>
       )}
+
+      {!showForm && error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
       <Card title={`Reports (${visible.length})`}>
         <div className="flex gap-2 mb-4" role="group" aria-label="Filter by status">
@@ -149,6 +152,8 @@ export const Reports = () => {
                         <div className="font-medium">{report.title}</div>
                         <div className="text-xs text-slate-500">
                           {report.category} · {new Date(report.createdAt).toLocaleString()}
+                          {report.source === 'public' && ' · from a resident'}
+                          {report.source === 'sensor' && ' · from a sensor'}
                         </div>
                         {report.description && <div className="text-sm text-slate-600 mt-1">{report.description}</div>}
                       </td>
@@ -163,7 +168,7 @@ export const Reports = () => {
                       <td className="p-3">
                         <select
                           value={report.status}
-                          onChange={(e) => setStatus(report.id, e.target.value as WasteReport['status'])}
+                          onChange={(e) => void setStatus(report.id, e.target.value as WasteReport['status'])}
                           aria-label={`Status of ${report.title}`}
                           className="border rounded p-1 text-sm"
                         >
@@ -171,12 +176,14 @@ export const Reports = () => {
                             <option key={s}>{s}</option>
                           ))}
                         </select>
-                        <button
-                          onClick={() => window.confirm('Delete this report?') && setReports((prev) => prev.filter((r) => r.id !== report.id))}
-                          className="ml-2 text-sm text-red-700 hover:underline"
-                        >
-                          Delete
-                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() => window.confirm('Delete this report?') && void act(() => api.del(`/reports/${report.id}`))}
+                            className="ml-2 text-sm text-red-700 hover:underline"
+                          >
+                            Delete
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

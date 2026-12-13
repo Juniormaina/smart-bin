@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useSmartBinContext } from '../context/SmartBinContext';
 import { Card } from '../components/Card';
-import { buildBatch, pendingDays } from '../lib/verify/batch';
+import { pendingDays } from '../lib/verify/batch';
+import { api, errorText } from '../lib/api';
 import { INELIGIBLE_TEXT, checkEligibility } from '../lib/verify/record';
 import { verifyProof } from '../lib/verify/merkle';
-import { anchorRoot, friendlyError, isRegistryAddress, readRoot, txUrl, FUJI_CHAIN_ID } from '../lib/chain/registry';
+import { anchorRoot, friendlyError, isRegistryAddress, readRoot, txUrl } from '../lib/chain/registry';
 import type { Batch } from '../types';
 
 const download = (name: string, data: unknown) => {
@@ -17,7 +18,7 @@ const download = (name: string, data: unknown) => {
 };
 
 export const Verification = () => {
-  const { collections, setCollections, bins, batches, setBatches, settings, salt } = useSmartBinContext();
+  const { collections, bins, batches, settings, refresh } = useSmartBinContext();
   const [openBatch, setOpenBatch] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<Record<string, string>>({});
@@ -30,7 +31,9 @@ export const Verification = () => {
     say(b.id, 'Confirm the transaction in your wallet…');
     try {
       const { hash } = await anchorRoot(registry, b.root, `smart-bin:${b.id}`);
-      setBatches((prev) => prev.map((x) => (x.id === b.id ? { ...x, anchor: { txHash: hash, registry, chainId: FUJI_CHAIN_ID, anchoredAt: new Date().toISOString() } } : x)));
+      say(b.id, 'Saving the transaction…');
+      await api.post(`/batches/${b.id}/anchor`, { txHash: hash, registry });
+      await refresh();
       say(b.id, '');
     } catch (e) {
       say(b.id, friendlyError(e));
@@ -51,16 +54,23 @@ export const Verification = () => {
       setBusy(null);
     }
   };
-  const pending = pendingDays(collections, bins, settings.demoMode);
+  const pending = pendingDays(collections, bins, settings.demoMode, true);
   const blocked = collections
     .filter((c) => c.status === 'Completed' && !c.batchId)
-    .map((c) => ({ c, why: checkEligibility(c, bins.find((b) => b.id === c.binId), settings.demoMode) }))
+    .map((c) => ({ c, why: checkEligibility(c, bins.find((b) => b.id === c.binId), settings.demoMode, true) }))
     .filter((x) => x.why !== null);
 
-  const seal = (day: string) => {
-    const { batch, collectionIds } = buildBatch(day, pending[day], bins, salt);
-    setBatches((prev) => [batch, ...prev]);
-    setCollections((prev) => prev.map((c) => (collectionIds.includes(c.id) ? { ...c, batchId: batch.id } : c)));
+  const seal = async (day: string) => {
+    setBusy(`day-${day}`);
+    try {
+      await api.post('/batches/seal', { day });
+      say('seal', '');
+    } catch (e) {
+      say('seal', errorText(e));
+    } finally {
+      await refresh();
+      setBusy(null);
+    }
   };
 
   const exportable = (b: Batch) => ({
@@ -72,13 +82,13 @@ export const Verification = () => {
     <div className="space-y-6">
       <h2 className="text-3xl font-bold text-slate-800">Verification</h2>
       <p className="text-slate-600 max-w-3xl">
-        Each day's proven collections are combined into one fingerprint (a Merkle root). The root is what will be anchored on Avalanche in the next phase.
+        Each day's approved collections are combined into one fingerprint (a Merkle root). The root can then be anchored on Avalanche Fuji.
         Anyone holding a single record can check it against the root without seeing any other record, and no personal data is ever published.
       </p>
 
       <Card title="Ready to seal">
         {Object.keys(pending).length === 0 ? (
-          <p className="text-slate-500">Nothing ready. Complete a collection with weight, bin code, photo and location first.</p>
+          <p className="text-slate-500">Nothing ready. A collection needs its weight, bin code, photo and location, and a supervisor's approval, before it can be sealed.</p>
         ) : (
           <ul className="space-y-2">
             {Object.entries(pending).sort().map(([day, list]) => (
@@ -86,13 +96,14 @@ export const Verification = () => {
                 <span>
                   {day} (UTC): {list.length} collection(s), {list.reduce((s, c) => s + (c.evidence?.weightKg ?? 0), 0).toFixed(1)} kg
                 </span>
-                <button onClick={() => seal(day)} className="bg-forest-green-600 text-white px-3 py-1 rounded hover:bg-forest-green-700">
+                <button onClick={() => void seal(day)} disabled={busy === `day-${day}`} className="bg-forest-green-600 text-white px-3 py-1 rounded hover:bg-forest-green-700 disabled:opacity-50">
                   Seal batch
                 </button>
               </li>
             ))}
           </ul>
         )}
+        {msg.seal && <p role="alert" className="text-sm text-red-600 mt-2">{msg.seal}</p>}
         {blocked.length > 0 && (
           <div className="mt-4 text-sm text-amber-700">
             Not included: {blocked.map(({ c, why }) => `${c.id} (${INELIGIBLE_TEXT[why!]})`).join(', ')}

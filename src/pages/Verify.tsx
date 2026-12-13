@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useSmartBinContext } from '../context/SmartBinContext';
+import { useEffect, useState } from 'react';
+import { api } from '../lib/api';
 import { Card } from '../components/Card';
 import { checkBatch, parseBatch } from '../lib/verify/check';
 import { friendlyError, isRegistryAddress, readRoot, verifyOnChain, addressUrl, type RootStatus } from '../lib/chain/registry';
@@ -14,12 +14,17 @@ interface Result {
 }
 
 export const Verify = () => {
-  const { settings } = useSmartBinContext();
   const [text, setText] = useState('');
-  const [registry, setRegistry] = useState(settings.registryAddress ?? '');
+  const [registry, setRegistry] = useState('');
+  const [touched, setTouched] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // Offer the organisation's registry address, unless the visitor has already typed their own.
+  useEffect(() => {
+    api.get<{ registryAddress?: string }>('/public/config').then((c) => !touched && c.registryAddress && setRegistry(c.registryAddress), () => undefined);
+  }, [touched]);
 
   const run = async () => {
     setError('');
@@ -60,7 +65,7 @@ export const Verify = () => {
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} placeholder="Paste the exported batch JSON here" className="w-full border rounded p-2 font-mono text-xs" />
         <label className="block text-sm mt-3">
           Registry address on Fuji (optional)
-          <input value={registry} onChange={(e) => setRegistry(e.target.value.trim())} placeholder="0x…" className="block w-full border rounded p-2 font-mono text-sm mt-1" />
+          <input value={registry} onChange={(e) => { setTouched(true); setRegistry(e.target.value.trim()); }} placeholder="0x…" className="block w-full border rounded p-2 font-mono text-sm mt-1" />
         </label>
         <button onClick={run} disabled={!text.trim() || busy} className="mt-3 bg-forest-green-600 text-white px-4 py-2 rounded disabled:opacity-40">
           {busy ? 'Checking…' : 'Verify'}
