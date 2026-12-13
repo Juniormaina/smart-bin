@@ -25,6 +25,8 @@ export type Ineligible =
   | 'no-location'
   | 'too-far'
   | 'already-batched'
+  | 'not-reviewed'
+  | 'rejected'
   | 'unknown-bin';
 
 export const INELIGIBLE_TEXT: Record<Ineligible, string> = {
@@ -36,10 +38,13 @@ export const INELIGIBLE_TEXT: Record<Ineligible, string> = {
   'no-location': 'Location missing',
   'too-far': `Too far from the bin (over ${MAX_DISTANCE_M} m)`,
   'already-batched': 'Already in a batch',
+  'not-reviewed': 'Waiting for supervisor review',
+  rejected: 'Rejected by supervisor',
   'unknown-bin': 'Bin not found',
 };
 
-export function checkEligibility(c: Collection, bin: Bin | undefined, demoMode: boolean): Ineligible | null {
+/** With requireReview, a supervisor must have approved the collection. The server always requires it. */
+export function checkEligibility(c: Collection, bin: Bin | undefined, demoMode: boolean, requireReview = false): Ineligible | null {
   if (c.status !== 'Completed' || !c.completedAt) return 'not-completed';
   if (c.batchId) return 'already-batched';
   if (!bin) return 'unknown-bin';
@@ -48,6 +53,7 @@ export function checkEligibility(c: Collection, bin: Bin | undefined, demoMode: 
   if (!(e.weightKg > 0)) return 'no-weight';
   if (!e.binCodeScanned) return 'no-bin-code';
   if (!e.photoHash) return 'no-photo';
+  if (requireReview && c.review?.status !== 'Approved') return c.review?.status === 'Rejected' ? 'rejected' : 'not-reviewed';
   if (e.lat === undefined || e.lng === undefined) return 'no-location';
   if (!demoMode) {
     if (e.distanceToBinM === undefined || e.distanceToBinM > MAX_DISTANCE_M) return 'too-far';

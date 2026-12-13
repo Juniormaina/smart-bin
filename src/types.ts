@@ -2,6 +2,25 @@ export type BinStatus = 'Normal' | 'Needs Collection' | 'Overflowing';
 
 export type Hex = `0x${string}`;
 
+export type Role = 'collector' | 'supervisor' | 'admin';
+
+export interface User {
+  id: number;
+  email: string;
+  name: string;
+  role: Role;
+  active: boolean;
+}
+
+/** A supervisor's decision on a completed collection. Only approved collections can enter a batch. */
+export interface Review {
+  status: 'Pending' | 'Approved' | 'Rejected';
+  /** Name of the reviewer, shown to staff. */
+  by?: string;
+  at?: string;
+  note?: string;
+}
+
 export interface Bin {
   id: string;
   name: string;
@@ -25,9 +44,11 @@ export interface WasteReport {
   priority: 'Low' | 'Medium' | 'High';
   createdAt: string;
   status: 'Open' | 'In Progress' | 'Resolved';
+  /** Who raised it: signed-in staff, a resident through the public form, or the sensor simulation. */
+  source?: 'staff' | 'public' | 'sensor';
 }
 
-/** Proof gathered at pickup. Stays on this device except for the hashes in the exported batch. */
+/** Proof gathered at pickup. Only the hashes in the exported batch ever leave the server. */
 export interface CollectionEvidence {
   weightKg: number;
   /** True when the collector entered the code printed on the bin and it matched. */
@@ -46,8 +67,10 @@ export interface CollectionEvidence {
 export interface Collection {
   id: string;
   binId: string;
-  /** Real name. Stays on this device and is never part of an exported record. */
+  /** Real name. Stays on the server and is never part of an exported record. */
   collectorName: string;
+  /** The signed-in collector this task is assigned to. */
+  collectorUserId?: number;
   /** Pseudonym derived from the name and a secret salt. This is what goes into records. */
   collectorId?: string;
   scheduledDate: string;
@@ -55,6 +78,9 @@ export interface Collection {
   completedAt?: string;
   notes?: string;
   evidence?: CollectionEvidence;
+  review?: Review;
+  /** The evidence photo is stored on the server for supervisors. Only its hash is ever exported. */
+  hasPhoto?: boolean;
   /** Set once the collection is included in a batch. */
   batchId?: string;
 }

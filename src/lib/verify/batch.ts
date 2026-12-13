@@ -7,11 +7,11 @@ import { hashLeaf } from './hash';
 export const utcDay = (iso: string): string => new Date(iso).toISOString().slice(0, 10);
 
 /** Days that have eligible, unbatched collections. Today is included so a batch can be previewed. */
-export function pendingDays(collections: Collection[], bins: Bin[], demoMode: boolean): Record<string, Collection[]> {
+export function pendingDays(collections: Collection[], bins: Bin[], demoMode: boolean, requireReview = false): Record<string, Collection[]> {
   const out: Record<string, Collection[]> = {};
   for (const c of collections) {
     const bin = bins.find((b) => b.id === c.binId);
-    if (checkEligibility(c, bin, demoMode) === null && c.completedAt) {
+    if (checkEligibility(c, bin, demoMode, requireReview) === null && c.completedAt) {
       (out[utcDay(c.completedAt)] ||= []).push(c);
     }
   }

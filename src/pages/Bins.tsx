@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSmartBinContext } from '../context/SmartBinContext';
 import { Card } from '../components/Card';
-import { clampFill, nextId, simulateSensorReadings, statusForFill } from '../lib/bins';
+import { api, errorText } from '../lib/api';
 import type { Bin, BinStatus } from '../types';
 
 const CATEGORIES: Bin['category'][] = ['General', 'Plastic', 'Organic', 'Metal'];
@@ -22,9 +22,12 @@ interface Form {
 const emptyForm: Form = { name: '', location: '', county: '', category: 'General', fillLevel: '0', lat: '', lng: '' };
 
 export const Bins = () => {
-  const { bins, setBins, reports, setReports, collections, setCollections } = useSmartBinContext();
+  const { bins, user, refresh } = useSmartBinContext();
+  const isAdmin = user?.role === 'admin';
+  const isStaff = user?.role === 'admin' || user?.role === 'supervisor';
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<'All' | BinStatus>('All');
   const [category, setCategory] = useState<'All' | Bin['category']>('All');
@@ -57,7 +60,21 @@ export const Bins = () => {
     });
   };
 
-  const save = () => {
+  /** Runs a change on the server, shows its error if it fails, and reloads the data either way. */
+  const run = async (fn: () => Promise<unknown>): Promise<boolean> => {
+    try {
+      await fn();
+      setNotice(undefined);
+      return true;
+    } catch (e) {
+      setNotice(errorText(e));
+      return false;
+    } finally {
+      await refresh();
+    }
+  };
+
+  const save = async () => {
     if (!form) return;
     const name = form.name.trim();
     const location = form.location.trim();
@@ -72,41 +89,25 @@ export const Bins = () => {
     if (lng !== undefined && !(lng >= -180 && lng <= 180)) return setError('Longitude must be between -180 and 180.');
     const fill = Number(form.fillLevel);
     if (!Number.isFinite(fill) || fill < 0 || fill > 100) return setError('Fill level must be between 0 and 100.');
-    const fillLevel = clampFill(fill);
-    const now = new Date().toISOString();
-    const fields = { name, location, county: countyName, category: form.category, fillLevel, status: statusForFill(fillLevel), lat, lng, lastUpdated: now };
-
-    if (form.id) {
-      setBins((prev) => prev.map((b) => (b.id === form.id ? { ...b, ...fields } : b)));
-    } else {
-      setBins((prev) => [...prev, { id: nextId('B', prev.map((b) => b.id)), ...fields }]);
+    const body = { name, location, county: countyName, category: form.category, fillLevel: fill, lat, lng };
+    try {
+      if (form.id) await api.patch(`/bins/${form.id}`, body);
+      else await api.post('/bins', body);
+    } catch (e) {
+      return setError(errorText(e));
     }
     setForm(null);
     setError(undefined);
+    await refresh();
   };
 
-  const remove = (bin: Bin) => {
-    if (collections.some((c) => c.binId === bin.id && c.status === 'Completed')) {
-      window.alert(`${bin.id} has completed collections, so it is kept for the records. You can edit it instead.`);
-      return;
-    }
+  const remove = async (bin: Bin) => {
     if (!window.confirm(`Delete ${bin.name} (${bin.id}) and its open reports and scheduled collections?`)) return;
-    setBins((prev) => prev.filter((b) => b.id !== bin.id));
-    setReports((prev) => prev.filter((r) => r.binId !== bin.id));
-    // Completed collections block deletion above, so only scheduled and in-progress ones remain here.
-    setCollections((prev) => prev.filter((c) => c.binId !== bin.id));
+    await run(() => api.del(`/bins/${bin.id}`));
   };
 
-  const simulate = () => {
-    const result = simulateSensorReadings(bins, reports);
-    setBins(result.bins);
-    if (result.newReports.length) setReports((prev) => [...result.newReports, ...prev]);
-  };
-
-  const setFill = (bin: Bin, fillLevel: number) =>
-    setBins((prev) =>
-      prev.map((x) => (x.id === bin.id ? { ...x, fillLevel, status: statusForFill(fillLevel), lastUpdated: new Date().toISOString() } : x)),
-    );
+  const simulate = () => run(() => api.post('/bins/simulate'));
+  const setFill = (bin: Bin, fillLevel: number) => run(() => api.post(`/bins/${bin.id}/fill`, { fillLevel }));
 
   const input = 'block w-full border rounded p-2 mt-1';
 
@@ -115,22 +116,25 @@ export const Bins = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-3xl font-bold text-slate-800">Bins</h2>
         <div className="flex gap-2">
-          <button onClick={simulate} className="border rounded-lg px-3 py-2 hover:bg-white" title="Adds a random amount to every bin, like a sensor update">
+          {isStaff && <button onClick={simulate} className="border rounded-lg px-3 py-2 hover:bg-white" title="Adds a random amount to every bin, like a sensor update">
             Simulate sensor readings
-          </button>
-          <button
-            onClick={() => {
-              setError(undefined);
-              setForm({ ...emptyForm });
-            }}
-            className="bg-forest-green-600 text-white px-3 py-2 rounded-lg hover:bg-forest-green-700"
-          >
-            Add bin
-          </button>
+          </button>}
+          {isAdmin && (
+            <button
+              onClick={() => {
+                setError(undefined);
+                setForm({ ...emptyForm });
+              }}
+              className="bg-forest-green-600 text-white px-3 py-2 rounded-lg hover:bg-forest-green-700"
+            >
+              Add bin
+            </button>
+          )}
         </div>
       </div>
+      {notice && <p role="alert" className="text-sm text-red-600">{notice}</p>}
 
-      {form && (
+      {isAdmin && form && (
         <Card title={form.id ? `Edit ${form.id}` : 'New bin'}>
           <div className="grid md:grid-cols-3 gap-3">
             <label className="text-sm">
@@ -176,7 +180,7 @@ export const Bins = () => {
           <p className="text-sm text-slate-500 mt-2">Coordinates let the app check that a collector is standing at the bin when demo mode is off.</p>
           {error && <p className="text-sm text-red-600 mt-2">{error}</p>}
           <div className="flex gap-2 mt-3">
-            <button onClick={save} className="bg-forest-green-600 text-white px-3 py-2 rounded hover:bg-forest-green-700">
+            <button onClick={() => void save()} className="bg-forest-green-600 text-white px-3 py-2 rounded hover:bg-forest-green-700">
               {form.id ? 'Save changes' : 'Add bin'}
             </button>
             <button
@@ -259,21 +263,29 @@ export const Bins = () => {
                       {bin.status}
                     </td>
                     <td className="p-3 space-x-2 whitespace-nowrap">
-                      <button onClick={() => setFill(bin, 0)} className="bg-slate-200 text-slate-800 px-2 py-1 rounded text-sm hover:bg-slate-300">
-                        Emptied
-                      </button>
-                      <button onClick={() => setFill(bin, 100)} className="bg-red-100 text-red-800 px-2 py-1 rounded text-sm hover:bg-red-200">
-                        Overflow
-                      </button>
-                      <Link to={`/collections?bin=${bin.id}`} className="inline-block bg-lime-100 text-lime-900 px-2 py-1 rounded text-sm hover:bg-lime-200">
-                        Schedule
-                      </Link>
-                      <button onClick={() => startEdit(bin)} className="px-2 py-1 rounded text-sm border hover:bg-white">
-                        Edit
-                      </button>
-                      <button onClick={() => remove(bin)} className="px-2 py-1 rounded text-sm border border-red-200 text-red-700 hover:bg-red-50">
-                        Delete
-                      </button>
+                      {isStaff && (
+                        <>
+                          <button onClick={() => void setFill(bin, 0)} className="bg-slate-200 text-slate-800 px-2 py-1 rounded text-sm hover:bg-slate-300">
+                            Emptied
+                          </button>
+                          <button onClick={() => void setFill(bin, 100)} className="bg-red-100 text-red-800 px-2 py-1 rounded text-sm hover:bg-red-200">
+                            Overflow
+                          </button>
+                          <Link to={`/collections?bin=${bin.id}`} className="inline-block bg-lime-100 text-lime-900 px-2 py-1 rounded text-sm hover:bg-lime-200">
+                            Schedule
+                          </Link>
+                        </>
+                      )}
+                      {isAdmin && (
+                        <>
+                          <button onClick={() => startEdit(bin)} className="px-2 py-1 rounded text-sm border hover:bg-white">
+                            Edit
+                          </button>
+                          <button onClick={() => void remove(bin)} className="px-2 py-1 rounded text-sm border border-red-200 text-red-700 hover:bg-red-50">
+                            Delete
+                          </button>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))}

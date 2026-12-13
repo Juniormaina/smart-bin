@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { clampFill, nextId, simulateSensorReadings, statusForFill } from '../src/lib/bins';
 import { toCsv } from '../src/lib/csv';
-import { makeBackup, parseBackup } from '../src/lib/backup';
-import { initialBins, initialCollections, initialReports } from '../src/data/mockData';
+import { initialBins, initialReports } from '../src/data/mockData';
 
 describe('bin status', () => {
   it('follows the fill level thresholds', () => {
@@ -61,36 +60,5 @@ describe('toCsv', () => {
 
   it('neutralises formula-looking text but leaves numbers alone', () => {
     expect(toCsv([['=SUM(A1)', '-5', 3, undefined]])).toBe("'=SUM(A1),-5,3,");
-  });
-});
-
-describe('backup', () => {
-  const data = { bins: initialBins, reports: initialReports, collections: initialCollections, batches: [], settings: { demoMode: false } };
-
-  it('round-trips', () => {
-    expect(parseBackup(makeBackup(data))).toEqual(data);
-  });
-
-  it('rejects other JSON, bad JSON and damaged lists', () => {
-    expect(() => parseBackup('nope')).toThrow(/not valid JSON/);
-    expect(() => parseBackup('{"hello":1}')).toThrow(/not a Smart Bin backup/);
-    const damaged = JSON.parse(makeBackup(data));
-    damaged.bins = [{ name: 'no id' }];
-    expect(() => parseBackup(JSON.stringify(damaged))).toThrow(/bins/);
-  });
-
-  it('rejects duplicate bin ids and newer versions', () => {
-    const dup = JSON.parse(makeBackup(data));
-    dup.bins = [initialBins[0], initialBins[0]];
-    expect(() => parseBackup(JSON.stringify(dup))).toThrow(/duplicate/);
-    const newer = JSON.parse(makeBackup(data));
-    newer.version = 2;
-    expect(() => parseBackup(JSON.stringify(newer))).toThrow(/newer version/);
-  });
-
-  it('falls back to demo mode when settings are missing', () => {
-    const noSettings = JSON.parse(makeBackup(data));
-    delete noSettings.settings;
-    expect(parseBackup(JSON.stringify(noSettings)).settings).toEqual({ demoMode: true });
   });
 });
